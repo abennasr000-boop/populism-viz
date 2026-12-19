@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Methods timeline</title><link rel="stylesheet" href="common.css">
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="data.js"></script><script src="common.js"></script></head>
+<body>
+<main class="vz">
+  <section class="card chartcard">
+    <h2>How populism has been measured over time</h2>
+    <p class="help">One dot per paper, placed by year and placed in the row of its instrument. Colour = approach. Dot size = corpus in words (from the method cards). A hollow dot means the size is unknown or the study has no text corpus. Click a dot to see the paper.</p>
+    <div class="controls">
+      <label>Dot size <select id="sz"><option value="words" selected>corpus size (words)</option><option value="same">all the same</option></select></label>
+    </div>
+    <div class="legend" id="leg"></div>
+    <svg id="tl" width="100%"></svg>
+    <div id="tbl"></div>
+  </section>
+  <aside class="card panel"></aside>
+</main>
+<script>
+const { D, C, APPROACH, INSTRUMENT_ORDER, filtered, showPapers, tip, hideTip, table, esc } = VZ;
+document.getElementById("leg").innerHTML = Object.entries(APPROACH).map(([k, v]) => `<span><i style="background:${v}"></i>${k}</span>`).join("") +
+  `<span><i style="background:#fff;border:1.5px solid #8a8b90"></i>size unknown / no corpus</span>` +
+  `<span style="margin-left:8px">corpus size</span>` + [[1e4, "10k"], [1e6, "1M"], [1e8, "100M words"]].map(([v, t]) => {
+    const rr = d3.scaleLog().domain([1e4, 3e8]).range([4, 24])(v);
+    return `<span style="display:inline-flex;align-items:center;gap:4px"><svg width="${2 * rr + 2}" height="${2 * rr + 2}"><circle cx="${rr + 1}" cy="${rr + 1}" r="${rr}" fill="#c7c8cc"/></svg>${t}</span>`; }).join("");
+const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : n;
+function draw() {
+  const same = document.getElementById("sz").value === "same";
+  const ps = filtered();
+  const lanes = INSTRUMENT_ORDER.filter(i => D.papers.some(p => p.instrument === i));
+  const laneH = 92, m = { t: 20, l: 170, r: 30, b: 40 };
+  const svg = d3.select("#tl").attr("height", m.t + lanes.length * laneH + m.b); svg.selectAll("*").remove();
+  const w = svg.node().clientWidth;
+  const yrs = d3.extent(D.papers, p => p.year);
+  const x = d3.scaleLinear().domain([yrs[0] - .5, yrs[1] + .5]).range([m.l, w - m.r]);
+  const r = d3.scaleLog().domain([1e4, 3e8]).range([4, 24]).clamp(true);
+  const rad = p => same || !p.words ? 7 : r(p.words);
+  lanes.forEach((l, i) => {
+    const y0 = m.t + i * laneH;
+    svg.append("rect").attr("x", m.l).attr("y", y0 + 2).attr("width", w - m.l - m.r).attr("height", laneH - 4).attr("rx", 6).attr("fill", i % 2 ? "#fafafb" : "#f4f4f6");
+    svg.append("text").attr("x", m.l - 12).attr("y", y0 + laneH / 2 + 4).attr("text-anchor", "end").style("font-size", "12.5px").style("font-weight", 600).text(l);
+    svg.append("text").attr("x", m.l - 12).attr("y", y0 + laneH / 2 + 19).attr("text-anchor", "end").style("font-size", "11px").style("fill", C.grey)
+      .text(`${ps.filter(p => p.instrument === l).length} papers`);
+  });
+  svg.append("g").attr("class", "axis").attr("transform", `translate(0,${m.t + lanes.length * laneH + 4})`)
+    .call(d3.axisBottom(x).tickFormat(d3.format("d")).ticks(Math.min(20, yrs[1] - yrs[0] + 1)));
+  const nodes = ps.map(p => ({ p, lane: lanes.indexOf(p.instrument), x: x(p.year), y: m.t + lanes.indexOf(p.instrument) * laneH + laneH / 2 }));
+  const s = d3.forceSimulation(nodes).force("x", d3.forceX(d => x(d.p.year)).strength(1))
+    .force("y", d3.forceY(d => m.t + d.lane * laneH + laneH / 2).strength(.12)).force("c", d3.forceCollide(d => rad(d.p) + 1.5)).stop();
+  for (let i = 0; i < 200; i++) s.tick();
+  nodes.forEach(d => { const top = m.t + d.lane * laneH + 4, bot = top + laneH - 8, rr = rad(d.p); d.y = Math.max(top + rr, Math.min(bot - rr, d.y)); });
+  svg.append("g").selectAll("circle").data(nodes).join("circle").attr("cx", d => d.x).attr("cy", d => d.y).attr("r", d => rad(d.p))
+    .attr("fill", d => d.p.words || same ? APPROACH[d.p.approach] : "#fff").attr("fill-opacity", .9)
+    .attr("stroke", d => d.p.words || same ? "#fff" : APPROACH[d.p.approach] === "#c7c8cc" ? "#8a8b90" : APPROACH[d.p.approach]).attr("stroke-width", d => d.p.words || same ? 2 : 2)
+    .style("cursor", "pointer")
+    .on("mousemove", (ev, d) => tip(`<b>${esc(d.p.label)}</b><br>${esc(d.p.measurement)}<br>${d.p.approach} · ${d.p.corpus_words ? "corpus " + esc(d.p.corpus_words) : "no corpus size"}`, ev)).on("mouseleave", hideTip)
+    .on("click", (ev, d) => showPapers(d.p.label, [{ paper: d.p, lines: [`<b>Design:</b> ${esc(d.p.design)}`, `<b>Measurement:</b> ${esc(d.p.measurement)}`,
+      `<b>Units:</b> ${esc(d.p.n_units)}`, `<b>Corpus:</b> ${esc(d.p.corpus_words || "n.a.")}`, `<b>Combines dimensions:</b> ${esc(d.p.aggregation || "n.a.")}`] }]));
+  table(document.getElementById("tbl"), ["Year", "Paper", "Instrument", "Approach", "Corpus (words)"],
+    ps.slice().sort((a, b) => a.year - b.year).map(p => [p.year, esc(p.label), p.instrument, p.approach, esc(p.corpus_words || "")]));
+}
+VZ.init({ title: "Methods timeline", subtitle: "Instruments, approaches and corpus sizes by year", onChange: draw });
+document.getElementById("sz").onchange = draw;
+addEventListener("resize", () => { clearTimeout(window._r); window._r = setTimeout(draw, 200); });
+</script>
+</body></html>

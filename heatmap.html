@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Approach × dimension</title><link rel="stylesheet" href="common.css">
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="data.js"></script><script src="common.js"></script></head>
+<body>
+<main class="vz">
+  <section class="card chartcard">
+    <h2>Which dimensions each approach uses</h2>
+    <p class="help">Rows: dimensions (content first, then form). Columns: approaches. Each cell shows the number of papers, or the share of that approach's papers. A dark cell means the approach relies on the dimension. Click a cell to see the papers.</p>
+    <div class="controls">
+      <label><input type="radio" name="m" value="n" checked> Number of papers</label>
+      <label><input type="radio" name="m" value="pct"> Share of the approach's papers</label>
+      <label style="margin-left:10px"><input type="checkbox" id="other"> include "other"</label>
+    </div>
+    <svg id="hm" width="100%"></svg>
+    <div id="tbl"></div>
+  </section>
+  <aside class="card panel"></aside>
+</main>
+<script>
+const { D, C, APPROACH, filtered, showPapers, tip, hideTip, table, esc, nice } = VZ;
+const APPS = ["ideational", "style", "hybrid", "none"];
+function draw() {
+  const pct = document.querySelector("input[name=m]:checked").value === "pct";
+  const withOther = document.getElementById("other").checked;
+  const ps = filtered();
+  const nApp = Object.fromEntries(APPS.map(a => [a, ps.filter(p => p.approach === a).length]));
+  const cell = new Map();
+  for (const p of ps) for (const d of p.dimensions) {
+    if (d.norm === "other" && !withOther) continue;
+    const k = d.norm + "|" + p.approach;
+    if (!cell.has(k)) cell.set(k, new Map());
+    const m = cell.get(k); if (!m.has(p.id)) m.set(p.id, { paper: p, lines: [] });
+    m.get(p.id).lines.push(`${esc(d.label)} <span style="color:var(--muted)">${esc(d.page)}</span>`);
+  }
+  const norms = Object.keys(D.vocab_dimensions).filter(n => withOther || n !== "other")
+    .map(n => ({ n, kind: D.vocab_dimensions[n].content_or_form, tot: APPS.reduce((s, a) => s + (cell.get(n + "|" + a)?.size || 0), 0) }))
+    .filter(r => r.tot > 0)
+    .sort((a, b) => (a.kind === b.kind ? b.tot - a.tot : a.kind === "content" ? -1 : 1));
+  const cols = APPS.filter(a => nApp[a] > 0);
+  const m = { t: 54, l: 190, r: 70 }, cw = Math.min(150, (document.getElementById("hm").clientWidth - m.l - m.r) / cols.length), ch = 26;
+  const svg = d3.select("#hm").attr("height", m.t + norms.length * ch + 20); svg.selectAll("*").remove();
+  const val = (n, a) => { const c = cell.get(n + "|" + a)?.size || 0; return pct ? (nApp[a] ? c / nApp[a] : 0) : c; };
+  const max = d3.max(norms, r => d3.max(cols, a => val(r.n, a))) || 1;
+  const color = d3.scaleSequential(d3.interpolateRgb("#eef3fd", "#0b2f80")).domain([0, max]);
+  const g = svg.append("g").attr("transform", `translate(${m.l},${m.t})`);
+  g.selectAll(".ch").data(cols).join("text").attr("x", (d, i) => i * cw + cw / 2).attr("y", -26).attr("text-anchor", "middle")
+    .style("font-size", "12.5px").style("font-weight", 600).text(d => d);
+  g.selectAll(".cn").data(cols).join("text").attr("x", (d, i) => i * cw + cw / 2).attr("y", -11).attr("text-anchor", "middle")
+    .style("font-size", "11px").style("fill", C.grey).text(d => `${nApp[d]} papers`);
+  g.selectAll(".cb").data(cols).join("rect").attr("x", (d, i) => i * cw + 2).attr("y", -6).attr("width", cw - 4).attr("height", 3).attr("rx", 1.5).attr("fill", d => APPROACH[d]);
+  norms.forEach((r, i) => {
+    g.append("text").attr("x", -12).attr("y", i * ch + ch / 2 + 4).attr("text-anchor", "end").style("font-size", "12px").style("fill", "#1d1d1f").text(nice(r.n));
+    g.append("circle").attr("cx", -m.l + 8).attr("cy", i * ch + ch / 2).attr("r", 4).attr("fill", r.kind === "form" ? C.red : C.blue);
+    cols.forEach((a, j) => {
+      const v = val(r.n, a), c = cell.get(r.n + "|" + a);
+      const rect = g.append("rect").attr("x", j * cw + 1).attr("y", i * ch + 1).attr("width", cw - 2).attr("height", ch - 2).attr("rx", 4)
+        .attr("fill", v ? color(v) : "#f7f7f8").style("cursor", c ? "pointer" : "default");
+      const txt = v ? (pct ? Math.round(v * 100) + "%" : v) : "";
+      g.append("text").attr("x", j * cw + cw / 2).attr("y", i * ch + ch / 2 + 4).attr("text-anchor", "middle").style("font-size", "11.5px")
+        .style("pointer-events", "none").style("fill", v > max * .55 ? "#fff" : "#1d1d1f").text(txt);
+      rect.on("mousemove", ev => tip(`<b>${nice(r.n)}</b> × ${a}<br>${c?.size || 0} of ${nApp[a]} ${a} papers`, ev)).on("mouseleave", hideTip)
+        .on("click", () => c && showPapers(`${nice(r.n)} · ${a}`, [...c.values()], esc(D.vocab_dimensions[r.n].description)));
+    });
+    g.append("text").attr("x", cols.length * cw + 10).attr("y", i * ch + ch / 2 + 4).style("font-size", "11px").style("fill", C.grey).text(`${r.tot} total`);
+  });
+  const sep = norms.findIndex(r => r.kind === "form");
+  if (sep > 0) g.append("line").attr("x1", -m.l + 2).attr("x2", cols.length * cw).attr("y1", sep * ch).attr("y2", sep * ch).attr("stroke", "#1d1d1f").attr("stroke-width", 1);
+  table(document.getElementById("tbl"), ["Dimension", "Kind", ...cols.map(a => `${a} (n=${nApp[a]})`)],
+    norms.map(r => [nice(r.n), r.kind, ...cols.map(a => cell.get(r.n + "|" + a)?.size || 0)]));
+}
+VZ.init({ title: "Approach × dimension", subtitle: "Which dimensions each approach uses", onChange: draw, panelHint: "Click a cell to list its papers, with their wording and page." });
+document.querySelectorAll(".controls input").forEach(i => i.onchange = draw);
+addEventListener("resize", () => { clearTimeout(window._r); window._r = setTimeout(draw, 200); });
+</script>
+</body></html>

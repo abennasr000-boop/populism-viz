@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Datasets flow</title><link rel="stylesheet" href="common.css">
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3-sankey@0.12.3/dist/d3-sankey.min.js"></script>
+<script src="data.js"></script><script src="common.js"></script></head>
+<body>
+<main class="vz">
+  <section class="card chartcard">
+    <h2>Which datasets the papers rely on</h2>
+    <p class="help">Read from left to right: type of dataset → dataset → approach of the papers that use it. The width of a band is the number of papers. The colour of a dataset shows whether it gives a populism score itself. Click a dataset to see its link, its access and the papers that use it. The full catalogue is below.</p>
+    <div class="controls">
+      <label>Access <select id="acc"><option value="">all</option><option value="open">open only</option><option value="closed">paid, restricted, discontinued</option></select></label>
+      <label><input type="checkbox" id="mp"> only datasets that measure populism</label>
+    </div>
+    <div class="legend"><span><i style="background:var(--blue)"></i>measures populism</span><span><i style="background:var(--amber)"></i>partly</span><span><i style="background:#8a8b90"></i>no</span></div>
+    <svg id="sk" width="100%"></svg>
+    <h2 style="margin-top:22px">Catalogue</h2>
+    <div class="controls"><input id="q" placeholder="Search name, type, content…" style="padding:5px 9px;border:1px solid var(--line);border-radius:6px;width:280px"></div>
+    <div id="cat"></div>
+  </section>
+  <aside class="card panel"></aside>
+</main>
+<script>
+const { D, C, APPROACH, filtered, showPapers, tip, hideTip, esc } = VZ;
+const MP = v => v.startsWith("yes") ? C.blue : v.startsWith("partly") ? C.amber : C.grey;
+const closed = a => /paid|restricted|discontinued/.test(a);
+const typeOf = t => /dictionary|lexicon/.test(t) ? "dictionary / lexicon" : /^text/.test(t) ? "text corpus" : /^model/.test(t) ? "model" :
+  /annotated/.test(t) ? "annotated corpus" : t.replace(/\s*\(.*\)/, "").replace(/ \+ .*/, "");
+function dsPanel(d, ps) {
+  showPapers(d.name, ps.map(p => ({ paper: p, lines: [] })),
+    `<div><span class="tag">${esc(d.type)}</span><span class="tag">${esc(d.access)}</span></div>
+     <div style="margin:6px 0">${esc(d.content)}</div>
+     <div><b>Unit:</b> ${esc(d.unit)} · <b>Coverage:</b> ${esc(d.coverage)} · <b>Period:</b> ${esc(d.period)}</div>
+     <div><b>Measures populism:</b> ${esc(d.measures_populism)} · <b>Used as:</b> ${esc(d.role_in_papers)}</div>
+     <div><b>Reference:</b> ${esc(d.reference)}</div>
+     ${d.url ? `<div><a href="${esc(d.url)}" target="_blank">${esc(d.url)}</a></div>` : '<div style="color:var(--red)">No link found yet</div>'}
+     ${d.doi ? `<div>DOI: <a href="https://doi.org/${esc(d.doi)}" target="_blank">${esc(d.doi)}</a></div>` : ""}
+     ${d.notes ? `<div style="color:var(--ink-2)">${esc(d.notes)}</div>` : ""}`);
+}
+function usedBy(ps) { const m = new Map(); for (const p of ps) for (const id of p.datasets) { if (!m.has(id)) m.set(id, []); m.get(id).push(p); } return m; }
+function draw() {
+  const acc = document.getElementById("acc").value, onlyMp = document.getElementById("mp").checked;
+  const ps = filtered(), used = usedBy(ps);
+  const ds = D.datasets.filter(d => used.has(d.dataset_id) && (!onlyMp || !d.measures_populism.startsWith("no")) &&
+    (!acc || (acc === "open" ? /^open/.test(d.access) : closed(d.access))));
+  const nodes = [], idx = new Map(), add = (id, name, kind, extra) => { if (!idx.has(id)) { idx.set(id, nodes.length); nodes.push({ id, name, kind, ...extra }); } return idx.get(id); };
+  const lk = new Map(), link = (a, b, v, extra) => { const k = a + ">" + b; if (!lk.has(k)) lk.set(k, { source: a, target: b, value: 0, papers: [], ...extra }); const l = lk.get(k); l.value += v; };
+  for (const d of ds) {
+    const t = add("t:" + typeOf(d.type), typeOf(d.type), "type");
+    const n = add("d:" + d.dataset_id, d.name.replace(/\s*\(.*?\)/g, ""), "dataset", { d });
+    const papers = used.get(d.dataset_id);
+    link(t, n, papers.length);
+    for (const p of papers) { const a = add("a:" + p.approach, p.approach, "approach"); link(n, a, 1); lk.get(n + ">" + a).papers.push(p); }
+  }
+  const svg = d3.select("#sk"); svg.selectAll("*").remove();
+  if (!ds.length) { svg.attr("height", 60).append("text").attr("x", 10).attr("y", 30).style("fill", C.grey).text("No dataset matches the filters."); catalogue(); return; }
+  const w = svg.node().clientWidth, h = Math.max(420, ds.length * 30);
+  svg.attr("height", h);
+  const sk = d3.sankey().nodeId(d => d.index).nodeWidth(12).nodePadding(12).nodeSort(null).extent([[150, 8], [w - 120, h - 8]]);
+  const G = sk({ nodes: nodes.map(d => ({ ...d })), links: [...lk.values()].map(d => ({ ...d })) });
+  const col = n => n.kind === "dataset" ? MP(n.d.measures_populism) : n.kind === "approach" ? APPROACH[n.name] : "#55565c";
+  svg.append("g").attr("fill", "none").selectAll("path").data(G.links).join("path").attr("d", d3.sankeyLinkHorizontal())
+    .attr("stroke", d => col(d.target.kind === "approach" ? d.target : d.target)).attr("stroke-opacity", .28).attr("stroke-width", d => Math.max(1, d.width))
+    .on("mousemove", (ev, d) => tip(`${esc(d.source.name)} → ${esc(d.target.name)}<br>${d.value} paper${d.value > 1 ? "s" : ""}`, ev)).on("mouseleave", hideTip)
+    .style("cursor", d => d.papers.length ? "pointer" : "default")
+    .on("click", (ev, d) => d.papers.length && showPapers(`${d.source.name} → ${d.target.name}`, d.papers.map(p => ({ paper: p, lines: [] }))));
+  const node = svg.append("g").selectAll("g").data(G.nodes).join("g").style("cursor", d => d.kind === "dataset" ? "pointer" : "default");
+  node.append("rect").attr("x", d => d.x0).attr("y", d => d.y0).attr("height", d => Math.max(2, d.y1 - d.y0)).attr("width", d => d.x1 - d.x0).attr("rx", 3).attr("fill", col);
+  node.append("text").attr("x", d => d.kind === "type" ? d.x0 - 6 : d.x1 + 6).attr("y", d => (d.y0 + d.y1) / 2 + 4)
+    .attr("text-anchor", d => d.kind === "type" ? "end" : "start").style("font-size", d => d.kind === "dataset" ? "11px" : "12px")
+    .style("font-weight", d => d.kind === "dataset" ? 400 : 600).style("paint-order", "stroke").style("stroke", "#fff").style("stroke-width", 3)
+    .text(d => `${d.name} (${d.value})`);
+  node.filter(d => d.kind === "dataset").on("mousemove", (ev, d) => tip(`<b>${esc(d.d.name)}</b><br>${esc(d.d.access)} · measures populism: ${esc(d.d.measures_populism)}<br>${d.value} papers`, ev))
+    .on("mouseleave", hideTip).on("click", (ev, d) => dsPanel(d.d, used.get(d.d.dataset_id)));
+  catalogue();
+}
+function catalogue() {
+  const q = document.getElementById("q").value.toLowerCase(), used = usedBy(filtered());
+  const rows = D.datasets.filter(d => !q || JSON.stringify(d).toLowerCase().includes(q))
+    .sort((a, b) => (used.get(b.dataset_id)?.length || 0) - (used.get(a.dataset_id)?.length || 0));
+  document.getElementById("cat").innerHTML = `<table style="border-collapse:collapse;width:100%;font-size:12.5px"><thead><tr>${["Dataset", "Type", "Unit", "Measures populism", "Access", "Link", "Papers"].map(c => `<th style="text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);color:var(--ink-2)">${c}</th>`).join("")}</tr></thead><tbody>` +
+    rows.map(d => `<tr data-id="${d.dataset_id}" style="cursor:pointer">${[`<b>${esc(d.name)}</b>`, esc(d.type), esc(d.unit), `<span style="color:${MP(d.measures_populism)}">●</span> ${esc(d.measures_populism)}`, esc(d.access),
+      d.url ? `<a href="${esc(d.url)}" target="_blank" onclick="event.stopPropagation()">open</a>` : '<span style="color:var(--muted)">none</span>', used.get(d.dataset_id)?.length || 0]
+      .map(v => `<td style="padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top">${v}</td>`).join("")}</tr>`).join("") + "</tbody></table>";
+  document.querySelectorAll("#cat tr[data-id]").forEach(tr => tr.onclick = () => { const d = D.datasets.find(x => x.dataset_id === tr.dataset.id); dsPanel(d, used.get(d.dataset_id) || []); });
+}
+VZ.init({ title: "Datasets flow", subtitle: "Datasets and databases named in the papers", onChange: draw, panelHint: "Click a dataset (in the chart or the catalogue) to see its link, access and papers." });
+document.querySelectorAll(".controls select, .controls input[type=checkbox]").forEach(i => i.onchange = draw);
+document.getElementById("q").oninput = catalogue;
+addEventListener("resize", () => { clearTimeout(window._r); window._r = setTimeout(draw, 200); });
+</script>
+</body></html>

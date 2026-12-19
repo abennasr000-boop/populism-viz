@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Country map</title><link rel="stylesheet" href="common.css">
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+<script src="data.js"></script><script src="common.js"></script></head>
+<body>
+<main class="vz">
+  <section class="card chartcard">
+    <h2>Where the papers study populism</h2>
+    <p class="help">The darker the country, the more papers study it. Studies that cover many countries without naming them (e.g. "28 European countries") are listed below the map. Click a country to see its papers. Scroll to zoom and drag to move the map.</p>
+    <div class="controls">
+      <label>View <select id="view"><option value="world">World</option><option value="europe" selected>Europe</option></select></label>
+    </div>
+    <div class="legend" id="leg"></div>
+    <svg id="map" width="100%" height="560" style="background:#fbfbfc;border-radius:8px"></svg>
+    <div id="multi" style="font-size:12.5px;margin-top:10px"></div>
+    <div id="tbl"></div>
+  </section>
+  <aside class="card panel"></aside>
+</main>
+<script>
+const { D, C, filtered, showPapers, tip, hideTip, table, esc } = VZ;
+let world;
+const NAME_FIX = { "Czech Republic": "Czechia" };
+async function load() {
+  world = await d3.json("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json");
+  VZ.init({ title: "Country map", subtitle: "Countries studied by the empirical papers", onChange: draw, panelHint: "Click a country to list its papers." });
+  document.getElementById("view").onchange = draw;
+}
+// largest polygon of a country, so labels sit on the mainland (France without French Guiana)
+function mainPart(f) {
+  if (f.geometry.type !== "MultiPolygon") return f;
+  const best = f.geometry.coordinates.map(c => ({ type: "Polygon", coordinates: c })).sort((a, b) => d3.geoArea(b) - d3.geoArea(a))[0];
+  return { type: "Feature", geometry: best };
+}
+function draw() {
+  if (!world) return;
+  const ps = filtered(), by = new Map();
+  ps.forEach(p => p.countries.forEach(c => { c = NAME_FIX[c] || c; if (!by.has(c)) by.set(c, []); by.get(c).push(p); }));
+  const feats = topojson.feature(world, world.objects.countries).features.filter(f => f.properties.name !== "Antarctica");
+  const svg = d3.select("#map"); svg.selectAll("*").remove();
+  const w = svg.node().clientWidth, h = 560;
+  const europe = document.getElementById("view").value === "europe";
+  const proj = europe ? d3.geoConicConformal().rotate([-10, 0]).center([0, 52]).parallels([35, 65]).scale(w * 1.05).translate([w / 2, h / 2])
+                      : d3.geoNaturalEarth1().fitSize([w, h], { type: "FeatureCollection", features: feats });
+  const path = d3.geoPath(proj);
+  const max = d3.max([...by.values()], v => v.length) || 1;
+  const color = d3.scaleSequential(d3.interpolateRgb("#dbe6fb", "#0b2f80")).domain([1, max]);
+  const g = svg.append("g");
+  g.selectAll("path").data(feats).join("path").attr("d", path)
+    .attr("fill", f => by.has(f.properties.name) ? color(by.get(f.properties.name).length) : "#ececef")
+    .attr("stroke", "#fff").attr("stroke-width", .6).style("cursor", f => by.has(f.properties.name) ? "pointer" : "default")
+    .on("mousemove", (ev, f) => tip(`<b>${esc(f.properties.name)}</b><br>${by.get(f.properties.name)?.length || 0} papers`, ev)).on("mouseleave", hideTip)
+    .on("click", (ev, f) => by.has(f.properties.name) && showPapers(f.properties.name, by.get(f.properties.name).map(p => ({ paper: p, lines: [`${p.countries.length > 1 ? "Also: " + esc(p.countries.filter(c => c !== f.properties.name).join(", ")) : "Single-country study"}`] }))));
+  // counts on the countries that have papers
+  g.selectAll("text").data(feats.filter(f => by.has(f.properties.name))).join("text")
+    .attr("transform", f => { const c = path.centroid(mainPart(f)); return isNaN(c[0]) ? "translate(-99,-99)" : `translate(${c})`; })
+    .attr("text-anchor", "middle").attr("dy", 4).style("font-size", "11px").style("font-weight", 600).style("pointer-events", "none")
+    .style("fill", f => by.get(f.properties.name).length > max * .5 ? "#fff" : "#1d1d1f").text(f => by.get(f.properties.name).length);
+  svg.call(d3.zoom().scaleExtent([1, 8]).on("zoom", ev => g.attr("transform", ev.transform)));
+  const steps = [1, Math.ceil(max / 3), Math.ceil(2 * max / 3), max].filter((v, i, a) => a.indexOf(v) === i);
+  document.getElementById("leg").innerHTML = "Papers: " + steps.map(v => `<span><i style="background:${color(v)};border-radius:3px"></i>${v}</span>`).join("") + `<span><i style="background:#ececef;border-radius:3px"></i>none</span>`;
+  const multi = ps.filter(p => p.multi_country.length);
+  document.getElementById("multi").innerHTML = multi.length ? `<b>Multi-country studies not on the map (${multi.length}):</b> ` +
+    multi.map(p => `<a href="#" data-id="${p.id}">${esc(p.label)}</a> <span style="color:var(--muted)">(${esc(p.multi_country.join("; "))})</span>`).join(" · ") : "";
+  document.querySelectorAll("#multi a").forEach(a => a.onclick = e => { e.preventDefault(); const p = D.papers.find(x => x.id === a.dataset.id); showPapers(p.label, [{ paper: p, lines: [esc(p.multi_country.join("; "))] }]); });
+  const noC = ps.filter(p => !p.countries.length && !p.multi_country.length);
+  if (noC.length) document.getElementById("multi").innerHTML += `<div style="color:var(--muted);margin-top:4px">No country (reviews, method studies): ${noC.map(p => esc(p.label)).join(", ")}</div>`;
+  table(document.getElementById("tbl"), ["Country", "Papers", "Which"], [...by.entries()].sort((a, b) => b[1].length - a[1].length).map(([c, v]) => [esc(c), v.length, v.map(p => esc(p.label)).join(", ")]));
+}
+load();
+addEventListener("resize", () => { clearTimeout(window._r); window._r = setTimeout(draw, 200); });
+</script>
+</body></html>

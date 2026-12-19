@@ -1,0 +1,56 @@
+/* Shared style for the viz pages. App colours: yellow #f2b705, red #e5302f, blue #1f5fe0. */
+:root {
+  --blue: #1f5fe0; --red: #e5302f; --amber: #c28e00; --yellow: #f2b705;
+  --ink: #1d1d1f; --ink-2: #55565c; --muted: #8a8b90; --line: #e4e4e7; --grid: #efefF2;
+  --surface: #ffffff; --bg: #f7f7f8; --radius: 10px;
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  color: var(--ink); background: var(--bg);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: var(--blue); }
+header.vz { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; padding: 18px 28px 6px; }
+header.vz h1 { font-size: 20px; margin: 0; font-weight: 650; }
+header.vz .sub { color: var(--ink-2); font-size: 13px; }
+nav.vz { padding: 0 28px 10px; font-size: 12.5px; display: flex; gap: 14px; flex-wrap: wrap; }
+nav.vz a { text-decoration: none; color: var(--ink-2); }
+nav.vz a.on { color: var(--ink); font-weight: 600; border-bottom: 2px solid var(--yellow); }
+.filters { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; padding: 10px 28px; background: var(--surface);
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 12.5px; position: sticky; top: 0; z-index: 5; }
+.fgroup { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.fgroup > span { color: var(--muted); margin-right: 2px; }
+.chip { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 3px 10px; cursor: pointer; font: inherit; color: var(--ink-2); }
+.chip.on { border-color: var(--ink); color: var(--ink); background: #f0f0f2; }
+.chip .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 0; }
+select, input[type=range] { font: inherit; }
+.count { margin-left: auto; color: var(--ink-2); }
+.reset { border: none; background: none; color: var(--blue); cursor: pointer; font: inherit; }
+main.vz { display: flex; gap: 20px; padding: 18px 28px 40px; align-items: flex-start; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; }
+.chartcard { flex: 1; min-width: 0; }
+.chartcard h2 { font-size: 14px; margin: 0 0 4px; font-weight: 600; }
+.chartcard .help { font-size: 12.5px; color: var(--ink-2); margin: 0 0 10px; max-width: 900px; }
+.controls { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; font-size: 12.5px; color: var(--ink-2); margin-bottom: 8px; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); margin: 6px 0; align-items: center; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+aside.panel { width: 380px; flex: none; max-height: calc(100vh - 130px); overflow: auto; position: sticky; top: 60px; font-size: 13px; }
+aside.panel h3 { font-size: 14px; margin: 0 0 8px; }
+aside.panel .empty { color: var(--muted); }
+.pcard { border-top: 1px solid var(--line); padding: 10px 0; }
+.pcard .t { font-weight: 600; }
+.pcard .m { color: var(--ink-2); font-size: 12px; margin: 2px 0 4px; }
+.pcard .x { font-size: 12.5px; }
+.pcard .x div { margin: 2px 0; }
+.tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: #f0f0f2; color: var(--ink-2); margin-right: 4px; }
+.tag.abs { background: #fff4d1; color: #7a5a00; }
+#tip { position: fixed; pointer-events: none; background: var(--ink); color: #fff; font-size: 12px; padding: 7px 9px; border-radius: 6px;
+  max-width: 320px; opacity: 0; transition: opacity .08s; z-index: 50; line-height: 1.35; }
+details.tbl { margin-top: 14px; font-size: 12.5px; }
+details.tbl summary { cursor: pointer; color: var(--ink-2); }
+details.tbl table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+details.tbl th, details.tbl td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+details.tbl th { color: var(--ink-2); font-weight: 600; }
+svg text { font-family: inherit; }
+.axis text { fill: var(--ink-2); font-size: 11px; }
+.axis path, .axis line { stroke: var(--line); }
+@media (max-width: 1000px) { main.vz { flex-direction: column; } aside.panel { width: 100%; position: static; max-height: none; } }

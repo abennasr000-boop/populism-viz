@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dimensions cloud</title><link rel="stylesheet" href="common.css">
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3-cloud@1.2.7/build/d3.layout.cloud.js"></script>
+<script src="data.js"></script><script src="common.js"></script></head>
+<body>
+<main class="vz">
+  <section class="card chartcard">
+    <h2>How often each dimension of populism is used</h2>
+    <p class="help">Word size = number of papers that use the dimension. Blue = content (what is said), red = form (how it is said). Click a word to see the papers, their own wording and the page.</p>
+    <div class="controls">
+      <label><input type="radio" name="mode" value="norm" checked> Standard names</label>
+      <label><input type="radio" name="mode" value="label"> Papers' own wording</label>
+      <span style="margin-left:10px">Show</span>
+      <label><input type="checkbox" id="c-content" checked> content</label>
+      <label><input type="checkbox" id="c-form" checked> form</label>
+      <label><input type="checkbox" id="c-other"> "other"</label>
+    </div>
+    <div class="legend"><span><i style="background:var(--blue)"></i>content</span><span><i style="background:var(--red)"></i>form</span></div>
+    <svg id="cloud" width="100%" height="560"></svg>
+    <div id="tbl"></div>
+  </section>
+  <aside class="card panel"></aside>
+</main>
+<script>
+const { D, C, FORM, filtered, showPapers, tip, hideTip, table, esc, nice } = VZ;
+const svg = d3.select("#cloud");
+let selected = null;
+
+function items() {
+  const mode = document.querySelector("input[name=mode]:checked").value;
+  const show = { content: document.getElementById("c-content").checked, form: document.getElementById("c-form").checked };
+  const showOther = document.getElementById("c-other").checked;
+  const groups = new Map();
+  for (const p of filtered()) for (const d of p.dimensions) {
+    if (d.norm === "other" && !showOther) continue;
+    const kind = D.vocab_dimensions[d.norm]?.content_or_form || "content";
+    if (!show[kind]) continue;
+    const key = mode === "norm" ? d.norm : d.label.toLowerCase().replace(/\s*\(.*?\)\s*/g, " ").replace(/[:;].*$/, "").trim().slice(0, 48);
+    if (!groups.has(key)) groups.set(key, { key, text: mode === "norm" ? nice(d.norm) : key, kind, papers: new Map() });
+    const g = groups.get(key);
+    if (!g.papers.has(p.id)) g.papers.set(p.id, { paper: p, lines: [] });
+    g.papers.get(p.id).lines.push(`<b>${esc(d.label)}</b>${d.page ? ` <span style="color:var(--muted)">(${esc(d.page)})</span>` : ""}${mode === "label" ? "" : ""}`);
+    if (mode === "label") g.papers.get(p.id).lines[g.papers.get(p.id).lines.length - 1] += ` <span class="tag">${esc(nice(d.norm))}</span>`;
+  }
+  return [...groups.values()].map(g => ({ ...g, n: g.papers.size })).sort((a, b) => b.n - a.n);
+}
+
+function draw() {
+  const data = items();
+  const many = data.length > 80, w = svg.node().clientWidth, h = many ? 900 : 560;
+  svg.attr("height", h);
+  svg.selectAll("*").remove();
+  const max = d3.max(data, d => d.n) || 1;
+  const size = d3.scaleSqrt().domain([1, max]).range(many ? [9.5, 30] : [12, 64]);
+  d3.layout.cloud().size([w, h]).words(data.map(d => ({ ...d, size: size(d.n) })))
+    .padding(many ? 2 : 4).rotate(0).font("-apple-system, Inter, sans-serif").fontWeight(d => d.n >= max * .5 ? 650 : 500)
+    .fontSize(d => d.size).spiral("archimedean").on("end", words => {
+      const g = svg.append("g").attr("transform", `translate(${w / 2},${h / 2})`);
+      g.selectAll("text").data(words).join("text")
+        .attr("text-anchor", "middle").attr("transform", d => `translate(${d.x},${d.y})`)
+        .style("font-size", d => d.size + "px").style("font-weight", d => d.n >= max * .5 ? 650 : 500)
+        .style("fill", d => FORM[d.kind]).style("cursor", "pointer")
+        .style("opacity", d => selected && selected !== d.key ? .35 : 1)
+        .text(d => d.text)
+        .on("mousemove", (ev, d) => tip(`<b>${esc(d.text)}</b><br>${d.n} paper${d.n > 1 ? "s" : ""} · ${d.kind}`, ev)).on("mouseleave", hideTip)
+        .on("click", (ev, d) => { selected = d.key; draw();
+          showPapers(d.text, [...d.papers.values()], esc(D.vocab_dimensions[d.key]?.description || "")); });
+      const lost = data.length - words.length;
+      if (lost > 0) svg.append("text").attr("x", 8).attr("y", h - 8).style("font-size", "11.5px").style("fill", C.grey)
+        .text(`${lost} rare labels did not fit: see the table below.`);
+      if (!words.length) svg.append("text").attr("x", w / 2).attr("y", h / 2).attr("text-anchor", "middle").style("fill", C.grey).text("No paper matches the filters.");
+    }).start();
+  table(document.getElementById("tbl"), ["Dimension", "Content / form", "Papers"],
+    data.map(d => [esc(d.text), d.kind, d.n]));
+}
+VZ.init({ title: "Dimensions cloud", subtitle: "Populism dimensions across the empirical papers", onChange: draw,
+  panelHint: "Click a word to list the papers that use it, with their wording and page." });
+document.querySelectorAll(".controls input").forEach(i => i.onchange = () => { selected = null; draw(); });
+addEventListener("resize", () => { clearTimeout(window._r); window._r = setTimeout(draw, 200); });
+</script>
+</body></html>

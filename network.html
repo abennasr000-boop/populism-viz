@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dimension network</title><link rel="stylesheet" href="common.css">
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="data.js"></script><script src="common.js"></script></head>
+<body>
+<main class="vz">
+  <section class="card chartcard">
+    <h2>Which dimensions are measured together</h2>
+    <p class="help">Each circle is a dimension, sized by the number of papers. Two dimensions are linked when the same paper uses both, and a thicker line means more papers. Hover a dimension to highlight its links. Click a circle or a line to see the papers. You can drag circles.</p>
+    <div class="controls">
+      <label>Show links with at least <input type="range" id="minw" min="1" max="6" value="2"> <b id="minv">2</b> papers in common</label>
+      <label><input type="checkbox" id="other"> include "other"</label>
+    </div>
+    <div class="legend"><span><i style="background:var(--blue)"></i>content</span><span><i style="background:var(--red)"></i>form</span><span style="color:var(--muted)">circle size = papers · line width = papers in common</span></div>
+    <svg id="net" width="100%" height="620"></svg>
+    <div id="tbl"></div>
+  </section>
+  <aside class="card panel"></aside>
+</main>
+<script>
+const { D, C, FORM, filtered, showPapers, tip, hideTip, table, esc, nice } = VZ;
+let sim;
+function draw() {
+  const minw = +document.getElementById("minw").value; document.getElementById("minv").textContent = minw;
+  const withOther = document.getElementById("other").checked;
+  const ps = filtered();
+  const nodes = new Map(), links = new Map();
+  for (const p of ps) {
+    const ns = [...new Set(p.dimensions.map(d => d.norm))].filter(n => withOther || n !== "other").sort();
+    ns.forEach(n => { if (!nodes.has(n)) nodes.set(n, { id: n, kind: D.vocab_dimensions[n].content_or_form, papers: [] }); nodes.get(n).papers.push(p); });
+    for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) {
+      const k = ns[i] + "|" + ns[j]; if (!links.has(k)) links.set(k, { source: ns[i], target: ns[j], papers: [] }); links.get(k).papers.push(p);
+    }
+  }
+  const L = [...links.values()].filter(l => l.papers.length >= minw);
+  const N = [...nodes.values()];
+  const svg = d3.select("#net"); svg.selectAll("*").remove();
+  const w = svg.node().clientWidth, h = 620;
+  const r = d3.scaleSqrt().domain([1, d3.max(N, n => n.papers.length) || 1]).range([6, 30]);
+  const lw = d3.scaleLinear().domain([1, d3.max(L, l => l.papers.length) || 1]).range([1, 9]);
+  if (sim) sim.stop();
+  sim = d3.forceSimulation(N).force("link", d3.forceLink(L).id(d => d.id).distance(l => Math.max(90, 230 - 12 * l.papers.length)).strength(.12))
+    .force("charge", d3.forceManyBody().strength(-900)).force("center", d3.forceCenter(w / 2, h / 2))
+    .force("collide", d3.forceCollide(d => r(d.papers.length) + 34)).force("x", d3.forceX(w / 2).strength(.05)).force("y", d3.forceY(h / 2).strength(.08));
+  const link = svg.append("g").selectAll("line").data(L).join("line").attr("stroke", "#9aa3b5").attr("stroke-opacity", .45)
+    .attr("stroke-width", l => lw(l.papers.length)).attr("stroke-linecap", "round").style("cursor", "pointer")
+    .on("mousemove", (ev, l) => tip(`<b>${nice(l.source.id)}</b> + <b>${nice(l.target.id)}</b><br>${l.papers.length} papers`, ev)).on("mouseleave", hideTip)
+    .on("click", (ev, l) => showPapers(`${nice(l.source.id)} + ${nice(l.target.id)}`, l.papers.map(p => ({ paper: p, lines: p.dimensions.filter(d => d.norm === l.source.id || d.norm === l.target.id).map(d => `${esc(d.label)} <span style="color:var(--muted)">${esc(d.page)}</span>`) }))));
+  const node = svg.append("g").selectAll("g").data(N).join("g").style("cursor", "pointer")
+    .call(d3.drag().on("start", (ev, d) => { if (!ev.active) sim.alphaTarget(.2).restart(); d.fx = d.x; d.fy = d.y; })
+      .on("drag", (ev, d) => { d.fx = ev.x; d.fy = ev.y; }).on("end", (ev, d) => { if (!ev.active) sim.alphaTarget(0); d.fx = null; d.fy = null; }));
+  node.append("circle").attr("r", d => r(d.papers.length)).attr("fill", d => FORM[d.kind]).attr("stroke", "#fff").attr("stroke-width", 2);
+  node.append("text").text(d => nice(d.id)).attr("text-anchor", "middle").attr("dy", d => r(d.papers.length) + 13).style("font-size", "11.5px")
+    .style("fill", "#1d1d1f").style("paint-order", "stroke").style("stroke", "#fff").style("stroke-width", 3);
+  const nb = id => new Set(L.flatMap(l => l.source.id === id ? [l.target.id] : l.target.id === id ? [l.source.id] : []).concat(id));
+  node.on("mouseenter", (ev, d) => { const s = nb(d.id); node.style("opacity", n => s.has(n.id) ? 1 : .2);
+      link.attr("stroke-opacity", l => l.source.id === d.id || l.target.id === d.id ? .85 : .06); })
+    .on("mousemove", (ev, d) => tip(`<b>${nice(d.id)}</b> · ${d.kind}<br>${d.papers.length} papers`, ev))
+    .on("mouseleave", () => { hideTip(); node.style("opacity", 1); link.attr("stroke-opacity", .45); })
+    .on("click", (ev, d) => showPapers(nice(d.id), d.papers.map(p => ({ paper: p, lines: p.dimensions.filter(x => x.norm === d.id).map(x => `${esc(x.label)} <span style="color:var(--muted)">${esc(x.page)}</span>`) })), esc(D.vocab_dimensions[d.id].description)));
+  sim.on("tick", () => {
+    N.forEach(d => { const rr = r(d.papers.length) + 4; d.x = Math.max(rr + 70, Math.min(w - rr - 70, d.x)); d.y = Math.max(rr + 6, Math.min(h - rr - 22, d.y)); });
+    link.attr("x1", l => l.source.x).attr("y1", l => l.source.y).attr("x2", l => l.target.x).attr("y2", l => l.target.y);
+    node.attr("transform", d => `translate(${d.x},${d.y})`);
+  });
+  table(document.getElementById("tbl"), ["Dimension A", "Dimension B", "Papers in common"],
+    [...links.values()].sort((a, b) => b.papers.length - a.papers.length).map(l => [nice(l.source.id || l.source), nice(l.target.id || l.target), l.papers.length]));
+}
+VZ.init({ title: "Dimension network", subtitle: "Dimensions that appear in the same papers", onChange: draw });
+document.querySelectorAll(".controls input").forEach(i => i.oninput = draw);
+</script>
+</body></html>
