@@ -17,8 +17,9 @@
   <a href="network.html" target="_blank"><div class="card"><div class="bar" style="background:var(--yellow)"></div><h2>Dimension network</h2><p>Dimensions measured together in the same papers. Shows the clusters of dimensions.</p></div></a>
   <a href="timeline.html" target="_blank"><div class="card"><div class="bar" style="background:var(--blue)"></div><h2>Methods timeline</h2><p>Instruments by year (human coding → dictionaries → ML/LLM; surveys), by approach and corpus size.</p></div></a>
   <a href="datasets.html" target="_blank"><div class="card"><div class="bar" style="background:var(--red)"></div><h2>Datasets flow</h2><p>Dataset types → datasets → approaches, with links, access and a searchable catalogue.</p></div></a>
+  <a href="tools.html" target="_blank"><div class="card"><div class="bar" style="background:var(--blue)"></div><h2>Tools flow</h2><p>Dictionaries, survey scales, coding schemes, classifiers and software: what they measure, who created them, what they build on, and a searchable catalogue.</p></div></a>
   <a href="map.html" target="_blank"><div class="card"><div class="bar" style="background:var(--yellow)"></div><h2>Country map</h2><p>Countries studied, with Europe and world views. Multi-country studies are listed below the map.</p></div></a>
 </div>
 <script>const D = window.DATA; document.getElementById("sub").textContent =
-  `${D.papers.length} empirical papers (${D.papers.filter(p => p.evidence === "abstract").length} from the abstract only) · ${D.datasets.length} datasets`;</script>
+  `${D.papers.length} empirical papers (${D.papers.filter(p => p.evidence === "abstract").length} from the abstract only) · ${D.datasets.length} datasets · ${D.tools.length} tools`;</script>
 </body></html>

@@ -9,7 +9,7 @@
   const FORM = { content: C.blue, form: C.red };
   const PAGES = [
     ["wordcloud.html", "Dimensions cloud"], ["heatmap.html", "Approach × dimension"], ["network.html", "Dimension network"],
-    ["timeline.html", "Methods timeline"], ["datasets.html", "Datasets flow"], ["map.html", "Country map"]];
+    ["timeline.html", "Methods timeline"], ["datasets.html", "Datasets flow"], ["tools.html", "Tools flow"], ["map.html", "Country map"]];
 
   const years = D.papers.map(p => p.year);
   const state = { approach: new Set(), instrument: new Set(), evidence: new Set(), y0: Math.min(...years), y1: Math.max(...years) };

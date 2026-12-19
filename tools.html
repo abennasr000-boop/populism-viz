@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tools flow</title><link rel="stylesheet" href="common.css">
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3-sankey@0.12.3/dist/d3-sankey.min.js"></script>
+<script src="data.js"></script><script src="common.js"></script></head>
+<body>
+<main class="vz">
+  <section class="card chartcard">
+    <h2>Which tools the papers use to measure and analyse</h2>
+    <p class="help">Read from left to right: kind of tool (dictionary, survey scale, coding scheme, classifier…) → tool → approach of the papers that use it. The width of a band is the number of papers. The colour of a tool shows what it measures. Click a tool to see its card: what it measures, its link, what it builds on, and which paper created it. The full catalogue is below.</p>
+    <div class="controls">
+      <label>Access <select id="acc"><option value="">all</option><option value="open">open only</option><option value="closed">paid, on request, discontinued</option></select></label>
+      <label><input type="checkbox" id="pop"> only tools that measure populism</label>
+      <label><input type="checkbox" id="gen"> include software and data collection tools</label>
+    </div>
+    <div class="legend"><span><i style="background:var(--blue)"></i>measures populism</span><span><i style="background:var(--amber)"></i>measures another dimension (emotion, sentiment, complexity…)</span><span><i style="background:#8a8b90"></i>general purpose</span></div>
+    <svg id="sk" width="100%"></svg>
+    <h2 style="margin-top:22px">Catalogue</h2>
+    <div class="controls"><input id="q" placeholder="Search name, kind, language, dimension…" style="padding:5px 9px;border:1px solid var(--line);border-radius:6px;width:300px"></div>
+    <div id="cat"></div>
+  </section>
+  <aside class="card panel"></aside>
+</main>
+<script>
+const { D, C, APPROACH, filtered, showPapers, tip, hideTip, esc, nice } = VZ;
+const GENERAL_KINDS = ["analysis software", "data collection tool"];
+const isPop = t => /populis/i.test(t.measures);
+const cls = t => isPop(t) ? "populism" : (t.dimensions && t.dimensions !== "n.a." && !/^see/.test(t.dimensions)) ? "dimension" : "general";
+const COL = { populism: C.blue, dimension: C.amber, general: C.grey };
+const closed = a => /paid|request|discontinued|no longer/.test(a);
+const byId = Object.fromEntries(D.tools.map(t => [t.tool_id, t]));
+const label = id => byId[id]?.name || id;
+function usedBy(ps) { const m = new Map(); for (const p of ps) for (const id of p.tools || []) { if (!m.has(id)) m.set(id, []); m.get(id).push(p); } return m; }
+function toolPanel(t, ps) {
+  const ext = D.tools.filter(x => (x.builds_on || "").split(";").map(s => s.trim()).includes(t.tool_id));
+  const builds = (t.builds_on || "").split(";").map(s => s.trim()).filter(Boolean);
+  const link = id => `<a href="#" class="tl" data-id="${id}">${esc(label(id))}</a>`;
+  const creator = D.papers.find(p => p.id === t.introduced_in);
+  showPapers(t.name, ps.map(p => ({ paper: p, lines: p.id === t.introduced_in ? ["<b>Created the tool</b>"] : [] })),
+    `<div><span class="tag">${esc(t.kind)}</span><span class="tag">${esc(t.access)}</span>${t.approach && t.approach !== "n.a." ? `<span class="tag" style="border-left:3px solid ${APPROACH[t.approach] || C.light}">${esc(t.approach)}</span>` : ""}</div>
+     <div style="margin:6px 0"><b>Measures:</b> ${esc(t.measures)}</div>
+     ${t.dimensions && t.dimensions !== "n.a." ? `<div><b>Dimensions:</b> ${esc(nice(t.dimensions))}</div>` : ""}
+     <div><b>Language:</b> ${esc(t.language)} · <b>Unit:</b> ${esc(t.unit)}</div>
+     <div><b>Size:</b> ${esc(t.size)}</div>
+     <div><b>Validation:</b> ${esc(t.validation)}</div>
+     ${creator ? `<div><b>Created in:</b> ${esc(creator.label)}</div>` : ""}
+     ${builds.length ? `<div><b>Builds on:</b> ${builds.map(link).join(", ")}</div>` : ""}
+     ${ext.length ? `<div><b>Extended by:</b> ${ext.map(x => link(x.tool_id)).join(", ")}</div>` : ""}
+     <div><b>Reference:</b> ${esc(t.reference)}</div>
+     ${t.url ? `<div><a href="${esc(t.url)}" target="_blank">${esc(t.url)}</a></div>` : '<div style="color:var(--red)">No link found yet</div>'}
+     ${t.doi ? `<div>DOI: <a href="https://doi.org/${esc(t.doi)}" target="_blank">${esc(t.doi)}</a></div>` : ""}
+     ${t.notes ? `<div style="color:var(--ink-2)">${esc(t.notes)}</div>` : ""}`);
+  document.querySelectorAll("aside.panel a.tl").forEach(a => a.onclick = e => { e.preventDefault(); const x = byId[a.dataset.id]; toolPanel(x, usedBy(filtered()).get(x.tool_id) || []); });
+}
+function keep(t) {
+  const acc = document.getElementById("acc").value;
+  return (!document.getElementById("pop").checked || isPop(t)) && (document.getElementById("gen").checked || !GENERAL_KINDS.includes(t.kind)) &&
+    (!acc || (acc === "open" ? /^open/.test(t.access) && !closed(t.access) : closed(t.access)));
+}
+function draw() {
+  const ps = filtered(), used = usedBy(ps);
+  const ts = D.tools.filter(t => used.has(t.tool_id) && keep(t));
+  const nodes = [], idx = new Map(), add = (id, name, kind, extra) => { if (!idx.has(id)) { idx.set(id, nodes.length); nodes.push({ id, name, kind, ...extra }); } return idx.get(id); };
+  const lk = new Map(), link = (a, b, v) => { const k = a + ">" + b; if (!lk.has(k)) lk.set(k, { source: a, target: b, value: 0, papers: [] }); lk.get(k).value += v; };
+  for (const t of ts) {
+    const k = add("k:" + t.kind, t.kind, "kind");
+    const n = add("t:" + t.tool_id, t.name.replace(/\s*\(.*?\)/g, ""), "tool", { t });
+    const papers = used.get(t.tool_id);
+    link(k, n, papers.length);
+    for (const p of papers) { const a = add("a:" + p.approach, p.approach, "approach"); link(n, a, 1); lk.get(n + ">" + a).papers.push(p); }
+  }
+  const svg = d3.select("#sk"); svg.selectAll("*").remove();
+  if (!ts.length) { svg.attr("height", 60).append("text").attr("x", 10).attr("y", 30).style("fill", C.grey).text("No tool matches the filters."); catalogue(); return; }
+  const w = svg.node().clientWidth, h = Math.max(420, ts.length * 30);
+  svg.attr("height", h);
+  const G = d3.sankey().nodeId(d => d.index).nodeWidth(12).nodePadding(12).nodeSort(null).extent([[160, 8], [w - 120, h - 8]])
+    ({ nodes: nodes.map(d => ({ ...d })), links: [...lk.values()].map(d => ({ ...d })) });
+  const col = n => n.kind === "tool" ? COL[cls(n.t)] : n.kind === "approach" ? APPROACH[n.name] : "#55565c";
+  svg.append("g").attr("fill", "none").selectAll("path").data(G.links).join("path").attr("d", d3.sankeyLinkHorizontal())
+    .attr("stroke", d => col(d.target)).attr("stroke-opacity", .28).attr("stroke-width", d => Math.max(1, d.width))
+    .on("mousemove", (ev, d) => tip(`${esc(d.source.name)} → ${esc(d.target.name)}<br>${d.value} paper${d.value > 1 ? "s" : ""}`, ev)).on("mouseleave", hideTip)
+    .style("cursor", d => d.papers.length ? "pointer" : "default")
+    .on("click", (ev, d) => d.papers.length && showPapers(`${d.source.name} → ${d.target.name}`, d.papers.map(p => ({ paper: p, lines: [] }))));
+  const node = svg.append("g").selectAll("g").data(G.nodes).join("g").style("cursor", d => d.kind === "tool" ? "pointer" : "default");
+  node.append("rect").attr("x", d => d.x0).attr("y", d => d.y0).attr("height", d => Math.max(2, d.y1 - d.y0)).attr("width", d => d.x1 - d.x0).attr("rx", 3).attr("fill", col);
+  node.append("text").attr("x", d => d.kind === "kind" ? d.x0 - 6 : d.x1 + 6).attr("y", d => (d.y0 + d.y1) / 2 + 4)
+    .attr("text-anchor", d => d.kind === "kind" ? "end" : "start").style("font-size", d => d.kind === "tool" ? "11px" : "12px")
+    .style("font-weight", d => d.kind === "tool" ? 400 : 600).style("paint-order", "stroke").style("stroke", "#fff").style("stroke-width", 3)
+    .text(d => `${d.name} (${d.value})`);
+  node.filter(d => d.kind === "tool").on("mousemove", (ev, d) => tip(`<b>${esc(d.t.name)}</b><br>${esc(d.t.kind)} · ${esc(d.t.access)}<br>measures: ${esc(d.t.measures)}<br>${d.value} papers`, ev))
+    .on("mouseleave", hideTip).on("click", (ev, d) => toolPanel(d.t, used.get(d.t.tool_id)));
+  catalogue();
+}
+function catalogue() {
+  const q = document.getElementById("q").value.toLowerCase(), used = usedBy(filtered());
+  const rows = D.tools.filter(t => !q || JSON.stringify(t).toLowerCase().includes(q))
+    .sort((a, b) => a.kind.localeCompare(b.kind) || (used.get(b.tool_id)?.length || 0) - (used.get(a.tool_id)?.length || 0));
+  const td = v => `<td style="padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top">${v}</td>`;
+  document.getElementById("cat").innerHTML = `<table style="border-collapse:collapse;width:100%;font-size:12.5px"><thead><tr>${["Tool", "Kind", "Measures", "Language", "Access", "Link", "Papers"].map(c => `<th style="text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);color:var(--ink-2)">${c}</th>`).join("")}</tr></thead><tbody>` +
+    rows.map(t => `<tr data-id="${t.tool_id}" style="cursor:pointer">${[`<span style="color:${COL[cls(t)]}">●</span> <b>${esc(t.name)}</b>`, esc(t.kind), esc(t.measures), esc(t.language), esc(t.access),
+      t.url ? `<a href="${esc(t.url)}" target="_blank" onclick="event.stopPropagation()">open</a>` : '<span style="color:var(--muted)">none</span>', used.get(t.tool_id)?.length || 0].map(td).join("")}</tr>`).join("") + "</tbody></table>";
+  document.querySelectorAll("#cat tr[data-id]").forEach(tr => tr.onclick = () => { const t = byId[tr.dataset.id]; toolPanel(t, used.get(t.tool_id) || []); });
+}
+VZ.init({ title: "Tools flow", subtitle: "Dictionaries, scales, codebooks, classifiers and software named in the papers", onChange: draw,
+  panelHint: "Click a tool (in the chart or the catalogue) to see what it measures, its link, its lineage and its papers." });
+document.querySelectorAll(".controls select, .controls input[type=checkbox]").forEach(i => i.onchange = draw);
+document.getElementById("q").oninput = catalogue;
+addEventListener("resize", () => { clearTimeout(window._r); window._r = setTimeout(draw, 200); });
+</script>
+</body></html>
