@@ -2,7 +2,9 @@
 (function () {
   const D = window.DATA;
   const C = { blue: "#1f5fe0", red: "#e5302f", amber: "#c28e00", yellow: "#f2b705", grey: "#8a8b90", dark: "#3d3d3d", light: "#c7c8cc" };
-  const APPROACH = { ideational: C.blue, style: C.red, hybrid: C.amber, none: C.light };
+  // Approach = how the paper defines populism (library tags; see the note "Conceptual approaches to populism").
+  const APPROACH = { "ideational": C.blue, "communication-centred": C.amber, "political style": C.red, "discursive frame": C.dark, "none": C.light };
+  const APPROACH_ORDER = Object.keys(APPROACH);
   const INSTRUMENT_ORDER = ["human coding", "dictionary", "machine learning / LLM", "word embeddings", "expert survey", "citizen survey", "other"];
   const INSTRUMENT = { "human coding": C.blue, "dictionary": C.amber, "machine learning / LLM": C.red, "word embeddings": C.red,
     "expert survey": C.dark, "citizen survey": C.grey, "other": C.light };
@@ -50,7 +52,7 @@
        <nav class="vz"><a href="index.html">All views</a>${PAGES.map(([f, t]) => `<a href="${f}" target="_blank" class="${f === here ? "on" : ""}">${t}</a>`).join("")}</nav>
        <div class="filters"></div><div id="tip"></div>`);
     const f = document.querySelector(".filters");
-    f.appendChild(chipGroup("Approach", "approach", ["ideational", "style", "hybrid", "none"], APPROACH));
+    f.appendChild(chipGroup("Approach", "approach", APPROACH_ORDER.filter(a => D.papers.some(p => p.approach === a)), APPROACH));
     const inst = INSTRUMENT_ORDER.filter(i => D.papers.some(p => p.instrument === i));
     f.appendChild(chipGroup("Instrument", "instrument", inst));
     f.appendChild(chipGroup("Evidence", "evidence", ["full_text", "abstract"]));
@@ -101,5 +103,5 @@
   // norm -> readable name
   const nice = s => String(s).replace(/_/g, " ");
 
-  window.VZ = { D, C, APPROACH, INSTRUMENT, INSTRUMENT_ORDER, FORM, init, filtered, showPapers, tip, hideTip, table, esc, nice, state };
+  window.VZ = { D, C, APPROACH, APPROACH_ORDER, INSTRUMENT, INSTRUMENT_ORDER, FORM, init, filtered, showPapers, tip, hideTip, table, esc, nice, state };
 })();

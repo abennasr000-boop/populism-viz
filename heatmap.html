@@ -7,7 +7,7 @@
 <main class="vz">
   <section class="card chartcard">
     <h2>Which dimensions each approach uses</h2>
-    <p class="help">Rows: dimensions (content first, then form). Columns: approaches. Each cell shows the number of papers, or the share of that approach's papers. A dark cell means the approach relies on the dimension. Click a cell to see the papers.</p>
+    <p class="help">Rows: dimensions (content first, then form). Columns: approaches (how each paper defines populism). Each cell shows the number of papers, or the share of that approach's papers. A dark cell means the approach relies on the dimension. Click a cell to see the papers.</p>
     <div class="controls">
       <label><input type="radio" name="m" value="n" checked> Number of papers</label>
       <label><input type="radio" name="m" value="pct"> Share of the approach's papers</label>
@@ -19,8 +19,8 @@
   <aside class="card panel"></aside>
 </main>
 <script>
-const { D, C, APPROACH, filtered, showPapers, tip, hideTip, table, esc, nice } = VZ;
-const APPS = ["ideational", "style", "hybrid", "none"];
+const { D, C, APPROACH, APPROACH_ORDER, filtered, showPapers, tip, hideTip, table, esc, nice } = VZ;
+const APPS = APPROACH_ORDER;
 function draw() {
   const pct = document.querySelector("input[name=m]:checked").value === "pct";
   const withOther = document.getElementById("other").checked;
